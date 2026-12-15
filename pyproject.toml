@@ -3,10 +3,10 @@ name = "agent-study-guide"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-[tool.fastapi]
-entrypoint = "main:app"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.168.0",
 ]
 
+[tool.fastapi]
+entrypoint = "main:app"
