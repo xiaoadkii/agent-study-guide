@@ -1,6 +1,6 @@
-from fastapi import FastAPI, Query,Path
+from fastapi import FastAPI, Query, Body,Path
 from enum import StrEnum
-from pydantic import BaseModel, AfterValidator
+from pydantic import BaseModel, AfterValidator, Field
 from typing import Annotated
 import random
 
@@ -13,9 +13,29 @@ class ModelName(StrEnum):
 
 class Item(BaseModel):
     name: str
-    description: str | None = None
+    # Field定义字段属性
+    description: str | None = Field(
+        default=None, title="The description of the item", max_length=300
+    )
     price: float
     tax: float | None = None
+    #声明请求实例
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "name": "Foo",
+                    "description": "A very nice Item",
+                    "price": 35.4,
+                    "tax": 3.2,
+                }
+            ]
+        }
+    }
+
+class User(BaseModel):
+    username: str
+    full_name: str | None = None
 
 fake_items_db = [{"item_name": "Foo"}, {"item_name": "Bar"}, {"item_name": "Baz"}]
 
@@ -151,6 +171,25 @@ async def read_items8(
     else:
         id, item = random.choice(list(data.items()))
     return {"id": id, "name": item}
+
+
+# 请求体
+# {
+#  "item": {"name": "Foo", "price": 10},
+#  "user": {"username": "alice"},
+#  "importance": 5
+# }
+#Body()标识importance是作为完整请求体的一部分传递，不加Body()就是通过路由传递了
+#多body 参数 → 自动合并成一个 JSON 对象，参数名即键名，embed 不用写
+#单body 参数 + 简单类型 → 默认裸值，要 {"key": value} 形式才加 Body(embed=True)
+#单body 参数 + 实体类型（class）加上Body(embed=True)后就是原来的{}外面再套一层{}，key值就是参数名
+#Pydantic 模型参数天然是 body；简单类型（int/str/bool）默认是 query，想让它进 body 就用 Body() 标记
+@app.put("/items11/{item_id}", status_code=201)
+async def update_item(
+    item_id: int, item: Item, user: User, importance: Annotated[int, Body()]
+):
+    results = {"item_id": item_id, "item": item, "user": user, "importance": importance}
+    return results
 
 @app.put("/items90/{item_id}")
 async def update_item(
