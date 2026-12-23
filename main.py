@@ -3,6 +3,9 @@ from enum import StrEnum
 from pydantic import BaseModel, AfterValidator, Field
 from typing import Annotated
 import random
+from fastapi.sse import EventSourceResponse
+from collections.abc import AsyncIterable, Iterable
+
 
 app = FastAPI()
 
@@ -10,6 +13,19 @@ class ModelName(StrEnum):
     alexnet = "alexnet"
     resnet = "resnet"
     lenet = "lenet"
+
+
+class Item(BaseModel):
+    name: str
+    description: str | None
+
+
+items = [
+    Item(name="Plumbus", description="A multi-purpose household device."),
+    Item(name="Portal Gun", description="A portal opening device."),
+    Item(name="Meeseeks Box", description="A box that summons a Meeseeks."),
+]
+
 
 class Item(BaseModel):
     name: str
@@ -203,3 +219,8 @@ async def update_item(
     if item:
         results.update({"item": item})
     return results
+
+@app.get("/items/stream", response_class=EventSourceResponse)
+async def sse_items() -> AsyncIterable[Item]:
+    for item in items:
+        yield item
