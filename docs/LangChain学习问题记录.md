@@ -111,3 +111,19 @@ for label, result in [
 - 最后一条 AI 消息的工具列表为空通常表示该轮已结束。如果它同时说“准备重试”，并把 DSML 标记放在正文，就检查模型接口有没有正确返回 `tool_calls`。
 
 做对照实验时，可以先让两种 Agent 处理同一段固定短文本。先用 Python 按 `splitlines()` 算出预期行数和行号，再比较工具是否真的被调用、返回的数据是否一致。这样出现差异时，可以先聚焦在工具调用和结果处理上。
+
+## 03｜打印 `AIMessage` 时没看到 `text`，为什么还能用 `.text`？
+
+在 `agent.py` 的北京天气示例里，`result["messages"][-1]` 是一条 `AIMessage`。打印对象时能看到 `content`、`tool_calls` 等字段。`text` 是从 `BaseMessage` 继承的 `@property`，在访问 `message.text` 时根据 `content` 计算，因此不会作为独立字段出现在对象的打印结果或 `model_dump()` 里。
+
+```python
+last_message = result["messages"][-1]
+
+print(last_message.content)  # The weather in Beijing is sunny! ☀️
+print(last_message.text)     # The weather in Beijing is sunny! ☀️
+```
+
+- `content` 是字符串时，`.text` 直接取这段文本。北京天气示例属于这种情况。
+- `content` 是列表时，`.text` 会依次拼接列表里的字符串和 `type="text"` 内容块，跳过图片、推理等其他类型的块。
+
+向用户展示纯文本时用 `message.text`，不加括号。排查响应结构时看 `message.content`，排查模型是否请求调用工具时看 `message.tool_calls`。 [LangChain 消息文档](https://docs.langchain.com/oss/python/langchain/messages)

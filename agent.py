@@ -4,6 +4,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_openai import ChatOpenAI
+from langchain.chat_models import init_chat_model
+
 
 
 def get_weather(city: str) -> str:
@@ -40,6 +42,8 @@ if __name__ == "__main__":
     result = agent.invoke(
         {"messages": [{"role": "user", "content": "What's the weather in Beijing?"}]}
     )
+    print(result)
+    print("===========")
     for message in result["messages"]:
         for call in getattr(message, "tool_calls", []):
             print(call["name"], call["args"])
