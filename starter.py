@@ -1,9 +1,13 @@
 import asyncio
+import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from dotenv import load_dotenv
-from llama_index.core import SimpleDirectoryReader, VectorStoreIndex
+from llama_index.core import (
+    SimpleDirectoryReader, StorageContext, VectorStoreIndex, load_index_from_storage,
+)
 from llama_index.core.agent.workflow import FunctionAgent, ToolCall, ToolCallResult
 from llama_index.embeddings.openai_like import OpenAILikeEmbedding
 from llama_index.llms.openai_like import OpenAILike
@@ -12,6 +16,51 @@ from llama_index.llms.openai_like import OpenAILike
 def multiply(a: float, b: float) -> float:
     """Useful for multiplying two numbers."""
     return a * b
+
+
+def load_or_build_index(root: Path, embed_model: OpenAILikeEmbedding) -> VectorStoreIndex:
+    storage_dir = root / "storage"
+    # 记录向量的生成配置，密钥由 .env 提供。
+    embedding_config = {"model": embed_model.model_name, "api_base": embed_model.api_base}
+
+    if not storage_dir.exists():
+        print("[索引] 正在读取文档并生成向量", flush=True)
+        documents = SimpleDirectoryReader(root / "data").load_data()
+        index = VectorStoreIndex.from_documents(documents, embed_model=embed_model)
+
+        # 先写到临时目录，全部文件保存成功后再发布索引。
+        with TemporaryDirectory(prefix=".storage-", dir=root) as temp_dir:
+            staged_dir = Path(temp_dir) / "index"
+            index.storage_context.persist(persist_dir=staged_dir)
+            (staged_dir / "embedding-config.json").write_text(
+                json.dumps(embedding_config, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            try:
+                staged_dir.rename(storage_dir)
+            except OSError:
+                # 如果另一进程已写完索引，读取它保存的版本。
+                if not storage_dir.is_dir():
+                    raise
+            else:
+                print(f"[索引] 已保存到 {storage_dir}", flush=True)
+                return index
+
+    config_path = storage_dir / "embedding-config.json"
+    try:
+        if config_path.is_file():
+            saved_config = json.loads(config_path.read_text(encoding="utf-8"))
+            if saved_config != embedding_config:
+                raise ValueError("当前嵌入模型或接口地址与索引中记录的不一致")
+        storage_context = StorageContext.from_defaults(persist_dir=str(storage_dir))
+        index = load_index_from_storage(storage_context, embed_model=embed_model)
+        if not isinstance(index, VectorStoreIndex):
+            raise ValueError("已保存的索引类型不是 VectorStoreIndex")
+    except (OSError, ValueError, KeyError) as exc:
+        raise RuntimeError(f"无法加载 {storage_dir}。可将该目录改名备份后再重建索引。原因：{exc}") from exc
+
+    print(f"[索引] 已从 {storage_dir} 加载", flush=True)
+    return index
 
 
 def build_agent() -> FunctionAgent:
@@ -36,9 +85,8 @@ def build_agent() -> FunctionAgent:
         api_key=os.environ["LLM_API_KEY"],
     )
 
-    # 建索引和检索使用同一套嵌入配置，检索后的回答由聊天模型生成。
-    documents = SimpleDirectoryReader(root / "data").load_data()
-    index = VectorStoreIndex.from_documents(documents, embed_model=embed_model)
+    # 加载或建立向量索引。检索后的回答继续使用聊天模型生成。
+    index = load_or_build_index(root, embed_model)
     query_engine = index.as_query_engine(llm=llm)
 
     async def search_documents(query: str) -> str:

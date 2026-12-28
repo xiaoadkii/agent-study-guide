@@ -261,6 +261,29 @@ query_engine = index.as_query_engine(llm=llm, similarity_top_k=2)
 
 这能复用已经保存的文档向量。每个新问题仍要做查询嵌入和回答生成。文档更新后需要更新或重建索引。更换嵌入模型时也应重建，即便两个模型的向量维度相同。索引文件可能包含原文片段和文件路径，请按数据敏感程度存放。
 
+#### 在本项目的 starter.py 中验证
+
+[starter.py](../starter.py) 已把保存和加载合在一起。连续执行两次 `uv run python .\starter.py`。第一次看到 `[索引] 已保存`，下一次看到 `[索引] 已从 ... 加载`。两次都可以继续用检索工具回答问题。
+
+- `storage/` 保存文档片段、索引结构和文档向量。加载时会复用文档向量，每个新问题仍会生成查询向量。
+- 新索引的 `embedding-config.json` 记录嵌入模型名和接口地址，加载时用于检查配置是否一致。已有的旧索引如果缺少该文件，需要确认建索引时使用的模型和现在一致。
+- 修改 `data/` 或更换嵌入配置后，可把 `storage/` 改名备份，再运行脚本重建。生成的索引可能包含原文片段，本项目已在 Git 中忽略 `storage/`。
+
+#### storage 目录里的 JSON 各自做什么？
+
+在 `starter.py` 中，`index.storage_context.persist(persist_dir=staged_dir)` 会调用各个存储组件的 `persist()` 方法，生成文档、索引、图和向量文件。框架写完这些文件后，项目代码再写 `embedding-config.json`，最后把临时目录移到 `storage/`。因此，在脚本里只看到一次显式的 JSON 写入。
+
+| 文件 | 保存的内容 |
+| --- | --- |
+| `default__vector_store.json` | 文本片段的向量及关联 ID。收到问题时，LlamaIndex 用查询向量和这些已保存的向量做相似度比较。 |
+| `docstore.json` | 文档片段的正文、元数据，以及片段和原文档之间的关系。检索命中后，可以取出原文片段和来源。 |
+| `index_store.json` | 索引结构与片段 ID 的映射，用于 `load_index_from_storage()` 恢复索引。 |
+| `graph_store.json` | 默认的图存储。在当前文本向量检索示例里，它只有一个空的 `graph_dict`。 |
+| `image__vector_store.json` | 默认的图片向量存储。当前示例只索引文字，所以这里没有图片向量。 |
+| `embedding-config.json` | 项目保存的嵌入模型名和接口地址，用于检查现有索引能否继续使用。 |
+
+本次文章示例生成了 **22 个文本片段**，每个向量有 **1024 维**。片段数量会随数据和切分方式变化，向量维度由嵌入模型决定。再次运行时，`StorageContext.from_defaults(persist_dir=...)` 读取这些存储文件，`load_index_from_storage()` 恢复索引。检索流程是「问题转向量 → 找到候选片段 ID → 读取片段原文 → 交给聊天模型回答」。 [查看 starter.py](../starter.py)
+
 <a id="choose"></a>
 
 ## 5. 什么时候选 LlamaIndex、LangChain 或 LangGraph？

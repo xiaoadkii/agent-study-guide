@@ -30,3 +30,7 @@ dist/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local LlamaIndex index
+/storage/
+/.storage-*/
