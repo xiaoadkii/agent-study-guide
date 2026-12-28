@@ -253,7 +253,19 @@ if __name__ == "__main__":
 
 <a id="memory"></a>
 
-## 7. 给一次会话加记忆
+## 7. 用 Checkpointer 保存会话状态
+
+### Checkpointer 保存什么？
+
+`create_agent()` 在 LangGraph 上运行。Checkpointer 保存 Agent 的执行状态，例如用户消息、模型发出的工具请求、工具结果，以及后面还有哪些节点待运行。会话记忆和中断恢复都用到这些信息。
+
+```text
+收到问题 → 模型请求工具 → 工具返回结果 → 模型生成最终回复
+```
+
+LangGraph 在每个 **super-step** 的边界生成状态快照。串行流程可以先理解成每完成一个节点就到达一个边界。能够并行运行的一组节点可以同处一个 super-step。所以一次 `invoke()` 可以留下多个快照。[LangGraph Checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
+
+### 用同一个 thread_id 延续对话
 
 保存为 `memory_lab.py`。同一个 `thread_id` 的第二次调用只提交新的用户消息，checkpointer 会接续之前的图状态。换一个 ID 就开启独立的会话。
 
@@ -277,9 +289,88 @@ result = agent.invoke(
 print(result["messages"][-1].text)
 ```
 
-`InMemorySaver` 适用于单进程练习。重启后数据会丢失，多进程服务需要使用共享的持久化 checkpointer。真实服务从已经校验归属的会话生成 `thread_id`。`thread_id` 只用于定位状态，权限由应用检查。[短期记忆](https://docs.langchain.com/oss/python/langchain/short-term-memory)
+`InMemorySaver` 适合单进程练习。在同一个 Agent 上用同一个 `thread_id` 调用第二次时，只传这轮新增的消息。Checkpointer 会恢复之前的状态。再次提交整段历史可能导致消息重复。FastAPI 可以在应用启动时创建 Agent 和 Saver，每个请求复用它们。每次重新创建内存 Saver 会从空状态开始。[LangChain 短期记忆](https://docs.langchain.com/oss/python/langchain/short-term-memory)
 
-项目的 SQLAlchemy 会话表可以保存业务消息、会话归属和供前端展示的历史。Checkpointer 面向 LangGraph 执行状态，短期对话上下文只是其中一部分。如果同时使用两者，明确哪边负责恢复 Agent，并避免每轮既恢复 checkpoint 又把同一段历史全部作为新消息传进去。跨会话的用户偏好有独立的存储范围，可以后续通过 Store 或业务数据库实现。[SQLAlchemy 指南](SQLAlchemy快速学习文档.md) · [LangGraph 持久化](https://docs.langchain.com/oss/python/langgraph/persistence)
+### 看 Agent 已经存下哪些状态
+
+把这段追加到 `memory_lab.py` 末尾。
+
+```python
+snapshot = agent.get_state(config)
+for message in snapshot.values["messages"]:
+    print(message.type, message.text)
+
+print("下一步节点", snapshot.next)
+
+for item in agent.get_state_history(config, limit=5):
+    print(
+        "步骤", item.metadata.get("step"),
+        "消息数", len(item.values.get("messages", [])),
+        "下一步", item.next,
+    )
+```
+
+| 看哪个值 | 表示什么 |
+| --- | --- |
+| `thread_id` | 一段会话或长期任务的标识，一段会话有多个快照 |
+| `snapshot.config["configurable"]["checkpoint_id"]` | 当前这个快照的标识。只给 `thread_id` 时，通常读取最新快照 |
+| `snapshot.values` | 快照里的状态，例如 `messages` 和工具结果 |
+| `snapshot.next` | 后面待运行的节点。本例已完成，所以是 `()` |
+| `get_state_history()` | 按从新到旧的顺序遍历快照，适合查看某个步骤前后的变化 |
+
+### 暂停、恢复与回放
+
+下面是一个独立的审批练习，可以保存成 `checkpoint_review_lab.py` 并运行 `uv run python .\checkpoint_review_lab.py`。这个例子只执行本地图，无需模型 API。
+
+```python
+from typing import TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+
+class ReviewState(TypedDict, total=False):
+    draft: str
+    approved: bool
+
+
+def review(state: ReviewState):
+    approved = interrupt({"draft": state["draft"]})
+    return {"approved": approved}
+
+
+graph = (
+    StateGraph(ReviewState)
+    .add_node("review", review)
+    .add_edge(START, "review")
+    .add_edge("review", END)
+    .compile(checkpointer=InMemorySaver())
+)
+config = {"configurable": {"thread_id": "approval-001"}}
+
+paused = graph.invoke({"draft": "请确认这份草稿。"}, config=config)
+print(paused["__interrupt__"])
+
+result = graph.invoke(Command(resume=True), config=config)
+print(result["approved"])  # True
+```
+
+第一次运行在 `interrupt()` 处暂停。恢复时用同一个 `thread_id`，通过 `Command(resume=True)` 把审批结果交给工作流。恢复会重新进入暂停节点的开头，因此发邮件、写入订单等实际操作应放到确认之后，并通过操作 ID 防止重试时重复执行。[LangGraph Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
+
+排查历史问题时，可以从 `get_state_history(config)` 找到有待执行节点的旧快照，再用 `graph.invoke(None, config=old_snapshot.config)` 回放。也可以用 `update_state()` 从旧快照派生一个分支，试不同的状态。旧快照之后的步骤可能再次调用模型或工具。遇到审批节点时会再次暂停。[LangGraph Time Travel](https://docs.langchain.com/oss/python/langgraph/use-time-travel)
+
+### Saver 怎么选，和 SQLAlchemy 怎么配合？
+
+| 要保存的数据 | 适合放在哪里 |
+| --- | --- |
+| 同一会话的执行状态、工具结果和暂停位置 | Checkpointer。`InMemorySaver` 适合练习，重启后会丢失。SQLite 可用于本地持久化，多个服务实例可以用共享的 PostgreSQL |
+| 会话归属、聊天列表、前端历史消息 | 项目的 SQLAlchemy 业务表 |
+| 用户跨会话的偏好 | LangGraph Store 或业务数据库，按已验证的用户身份查找 |
+
+持久化后端还可以配合 `durability` 控制写入时机。`"sync"` 等当前状态写完再走下一步，`"async"` 可以边执行下一步边写入，`"exit"` 在工作流退出时写入。内存 Saver 即使用 `"sync"`，也只会同步写到当前进程的内存。[LangGraph Checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
+
+接到本项目时，先用 SQLAlchemy 查清当前用户是否有权限访问会话，再用已经校验归属的会话 ID 生成稳定的 `thread_id`。Agent 每轮接收本次输入，前端聊天列表从业务表读取。需要跨会话共享偏好时，明确从 Store 或业务表读取哪些字段。[SQLAlchemy 快速学习文档](SQLAlchemy快速学习文档.md)
 
 <a id="next"></a>
 

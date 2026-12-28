@@ -4,7 +4,7 @@
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 用现有 `.env` 跑通工具调用 | [1 · 第一个 FunctionAgent](#agent) |
+| 用现有 `.env` 跑通工具调用 | [1 · 第一个 FunctionAgent](#agent) · [多轮对话](#chat-history) |
 | 读懂文档、切分、向量和索引 | [2 · RAG 的数据流](#rag) |
 | 不用密钥，先验证检索结果 | [3 · 离线检索实验](#offline) |
 | 接真实嵌入模型、查询和持久化 | [4 · 文档问答](#query) |
@@ -53,6 +53,40 @@ print(str(response))
 如果模型确实选择了工具，你会看到 `multiply`、参数和工具结果，最终回答应包含 `5,635,678`。即使最后的数字正确，也应以执行事件来确认有没有调用工具。这里读取的是工作流事件，在示例保持 `streaming=False` 的情况下也可以看到工具执行。
 
 普通聊天只需 `llm.complete()` 或聊天接口。使用工具前，如果供应商没有原生 Tool Calling，可以评估 LlamaIndex 的 `ReActAgent`。它用模型生成的文本动作来组织工具调用，效果取决于模型是否能稳定遵守格式。业务上必须执行的运算或权限检查，可以直接用代码完成。
+
+<a id="chat-history"></a>
+
+### 让两轮对话记住 Logan
+
+`Context` 保存工作流的运行状态。`Memory` 保存聊天消息。这两个对象在多轮对话里可以一起使用。
+
+官网的入门示例创建一次 `ctx = Context(agent)`，然后两次都传 `ctx=ctx`。用项目里的 **LlamaIndex 0.14.26 和 Workflows 2.26.1** 实测，第二次使用已结束的 `Context` 时，Workflows 会先把上一轮状态序列化，再用快照启动新的运行。序列化跳过了默认的 `memory`，于是第二轮给模型的消息只有 `What is my name?`。把问题改用 `user_msg=` 传入仍会复现。[官网 Adding Chat History](https://developers.llamaindex.ai/python/framework/getting_started/starter_example/#adding-chat-history)
+
+```text
+UnserializableKeyWarning: Skipping serialization of known unserializable key: memory
+```
+
+如果练习只需要记住聊天历史，把同一个 `Memory` 实例传给两次运行。这是本项目 `llamaIndex-starter.py` 当前采用的写法。以下代码放在 `main()` 里的 `agent = build_agent()` 后面。
+
+```python
+from llama_index.core.memory import Memory
+
+memory = Memory.from_defaults(session_id="logan-demo")
+
+await agent.run(user_msg="My name is Logan", memory=memory)
+response = await agent.run(user_msg="What is my name?", memory=memory)
+print(str(response))
+```
+
+第二轮会带上第一轮的用户消息和模型回复。`session_id` 是会话标识。这个例子保留历史靠的是两轮显式共用同一个对象。
+
+| 在本项目版本下的传法 | 第二轮的结果 |
+| --- | --- |
+| 两次只传同一个 `ctx` | 默认 `memory` 被跳过，历史未恢复 |
+| 两次只传同一个 `memory` | 历史保留，未触发这条序列化警告 |
+| 两次都传同一个 `ctx` 和 `memory` | 历史保留，复用 `ctx` 时仍可能出现警告 |
+
+如果还需要复用工作流状态，可以用第三种写法。在 `Memory` 之外创建一次 `ctx = Context(agent)`，然后两轮都传 `ctx=ctx, memory=memory`。只需要多轮聊天时，直接共享 `Memory` 就足够了。项目示例验证的是同一进程内的连续调用。重启后还要恢复消息时，需要另外配置持久存储。
 
 <a id="rag"></a>
 
@@ -272,6 +306,7 @@ def search_notes(question: str) -> str:
 | `FunctionAgent` 报模型不支持函数调用 | 检查模型声明、供应商能力和实际返回的 `tool_calls` |
 | 向量维度与索引不一致 | 检查文档和查询使用的嵌入模型，换模型后重建索引 |
 | 找到相关文件，回答却跑题 | 打印命中的原文，检查片段是否真正回答了问题 |
+| 复用 Context 后忘记上一轮，并出现内存序列化警告 | 检查两轮是否显式共用 Memory，见[多轮对话示例](#chat-history) |
 | 没找到预期文件 | 检查读入目录、扩展名、编码、切分、索引新旧版本和筛选条件 |
 
 1. **比较两个工具 Agent。** 用同一个 `.env` 模型和同一个乘法函数，分别观察 `FunctionAgent` 的执行事件和 LangChain `create_agent()` 的 `ToolMessage`。

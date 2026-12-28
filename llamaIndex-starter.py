@@ -4,6 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from llama_index.core.agent.workflow import FunctionAgent, ToolCall, ToolCallResult
+from llama_index.core.memory import Memory
 from llama_index.llms.openai_like import OpenAILike
 
 
@@ -38,6 +39,13 @@ def build_agent() -> FunctionAgent:
 
 async def main() -> None:
     agent = build_agent()
+    # 同一段对话的两次运行共用 Memory，保留前一轮的消息。
+    memory = Memory.from_defaults(session_id="logan-demo")
+    first_response = await agent.run(user_msg="My name is Logan", memory=memory)
+    print(f"[第一轮回答] {first_response}")
+    second_response = await agent.run(user_msg="What is my name?", memory=memory)
+    print(f"[第二轮回答] {second_response}")
+    print("===================")
     # run() 先返回处理器。通过它读取执行过程，再等待最终回答。
     handler = agent.run(user_msg="What is 1234 * 4567?")
     async for event in handler.stream_events():
