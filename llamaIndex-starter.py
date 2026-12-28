@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.core.agent.workflow import FunctionAgent, ToolCall, ToolCallResult
 from llama_index.llms.openai_like import OpenAILike
 
 
@@ -38,8 +38,18 @@ def build_agent() -> FunctionAgent:
 
 async def main() -> None:
     agent = build_agent()
-    response = await agent.run(user_msg="What is 1234 * 4567?")
-    print(str(response))
+    # run() 先返回处理器。通过它读取执行过程，再等待最终回答。
+    handler = agent.run(user_msg="What is 1234 * 4567?")
+    async for event in handler.stream_events():
+        print(event)
+        if isinstance(event, ToolCall):
+            print(f"[工具调用] {event.tool_name}，参数 {event.tool_kwargs}", flush=True)
+        elif isinstance(event, ToolCallResult):
+            status = "工具错误" if event.tool_output.is_error else "工具结果"
+            print(f"[{status}] {event.tool_name} → {event.tool_output}", flush=True)
+
+    response = await handler
+    print(f"[最终回答] {response}")
 
 
 if __name__ == "__main__":
