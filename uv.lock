@@ -28,6 +28,7 @@ dependencies = [
     { name = "langchain" },
     { name = "langchain-openai" },
     { name = "llama-index" },
+    { name = "llama-index-embeddings-openai-like" },
     { name = "llama-index-llms-openai-like" },
     { name = "openai" },
     { name = "python-dotenv" },
@@ -40,6 +41,7 @@ requires-dist = [
     { name = "langchain", specifier = ">=1.7.0" },
     { name = "langchain-openai", specifier = ">=1.8.11" },
     { name = "llama-index", specifier = ">=0.14.26" },
+    { name = "llama-index-embeddings-openai-like", specifier = ">=0.5.0" },
     { name = "llama-index-llms-openai-like", specifier = ">=0.9.0" },
     { name = "openai", specifier = ">=3.74.1" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
@@ -1725,15 +1727,27 @@ wheels = [
 
 [[package]]
 name = "llama-index-embeddings-openai"
-version = "0.8.0"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "llama-index-core" },
     { name = "openai" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9f/a7/d4f4a6fa56d2ca9c51de77b4892c1c1232e6d503f879c2197a4939215897/llama_index_embeddings_openai-0.8.0.tar.gz", hash = "sha256:752154841505cbe35fabfc90eae2703f541bb672a4e14e282b92c0d58673d2ad", size = 7620, upload-time = "2026-11-14T02:08:18.822Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/52/eb56a4887501651fb17400f7f571c1878109ff698efbe0bbac9165a5603d/llama_index_embeddings_openai-0.6.0.tar.gz", hash = "sha256:eb3e6606be81cb89125073e23c97c0a6119dabb4827adbd14697c2029ad73f29", size = 7629, upload-time = "2026-03-12T20:21:27.234Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bb/4b/45c77632157028514dca0855f872aeab085bb203795a61877e7bce827cda/llama_index_embeddings_openai-0.8.0-py3-none-any.whl", hash = "sha256:e9e03ecb2a8bbe3c93c7bd0a8c8d2cdce94342e167895c60c901c3b51048606a", size = 7666, upload-time = "2026-11-14T02:08:17.905Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/d1/4bb0b80f4057903110060f617ef519197194b3ff5dd6153d850c8f5676fa/llama_index_embeddings_openai-0.6.0-py3-none-any.whl", hash = "sha256:039bb1007ad4267e25ddb89a206dfdab862bfb87d58da4271a3919e4f9df4d61", size = 7666, upload-time = "2026-03-12T20:21:28.079Z" },
+]
+
+[[package]]
+name = "llama-index-embeddings-openai-like"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "llama-index-embeddings-openai" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6e/4c/4f2b97873a02d7de0ebf3dddfdb3fd33f2d3b8265fcbd5448870151b0273/llama_index_embeddings_openai_like-0.5.0.tar.gz", hash = "sha256:c328ab7b83cf2d90cc5791762cddfd7e7f2c898d1a23cfbc67df471d7c07195e", size = 3845, upload-time = "2026-11-14T02:08:15.403Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/02/418a8b4d9a6e51a67276ff42fcb51542f7e479c139c1d3423ff228d12654/llama_index_embeddings_openai_like-0.5.0-py3-none-any.whl", hash = "sha256:9377d8dbf9a29a51df2ac1a9a429af5f9b604fc90ed957c29022aaf12d5c22bd", size = 3631, upload-time = "2026-11-14T02:08:14.566Z" },
 ]
 
 [[package]]
