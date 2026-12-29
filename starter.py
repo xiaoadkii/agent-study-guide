@@ -12,27 +12,32 @@ from llama_index.core.agent.workflow import FunctionAgent, ToolCall, ToolCallRes
 from llama_index.embeddings.openai_like import OpenAILikeEmbedding
 from llama_index.llms.openai_like import OpenAILike
 
-
+# 定义tool
 def multiply(a: float, b: float) -> float:
     """Useful for multiplying two numbers."""
     return a * b
 
-
+# 加载或者构建索引
 def load_or_build_index(root: Path, embed_model: OpenAILikeEmbedding) -> VectorStoreIndex:
+    # 本地向量路径
     storage_dir = root / "storage"
     # 记录向量的生成配置，密钥由 .env 提供。
     embedding_config = {"model": embed_model.model_name, "api_base": embed_model.api_base}
 
     if not storage_dir.exists():
         print("[索引] 正在读取文档并生成向量", flush=True)
+        # 加载documents
         documents = SimpleDirectoryReader(root / "data").load_data()
+        # 从documents中构建索引
         index = VectorStoreIndex.from_documents(documents, embed_model=embed_model)
 
         # 先写到临时目录，全部文件保存成功后再发布索引。
         with TemporaryDirectory(prefix=".storage-", dir=root) as temp_dir:
             staged_dir = Path(temp_dir) / "index"
+            print(f"临时目录为：{staged_dir}")            
             index.storage_context.persist(persist_dir=staged_dir)
             (staged_dir / "embedding-config.json").write_text(
+                # 将对象转换为 JSON 字符串
                 json.dumps(embedding_config, ensure_ascii=False),
                 encoding="utf-8",
             )
