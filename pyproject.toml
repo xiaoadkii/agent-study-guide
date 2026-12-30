@@ -12,6 +12,7 @@ dependencies = [
     "llama-index>=0.14.26",
     "llama-index-embeddings-openai-like>=0.5.0",
     "llama-index-llms-openai-like>=0.9.0",
+    "llama-index-readers-file>=0.8.0",
     "openai>=3.74.1",
     "python-dotenv>=1.2.4",
 ]
