@@ -93,9 +93,14 @@ def build_agent() -> FunctionAgent:
     # 加载或建立向量索引。检索后的回答继续使用聊天模型生成。
     index = load_or_build_index(root, embed_model)
     query_engine = index.as_query_engine(llm=llm)
+    # 只找出原文
+    # retriever = index.as_retriever(similarity_top_k=3)
+    # hits = await retriever.aretrieve(question)
 
     async def search_documents(query: str) -> str:
         """Answer questions about Paul Graham's essay using the document index."""
+        # 找出原文，并根据原文写答案
+        # query_engine = index.as_query_engine(llm=llm)
         response = await query_engine.aquery(query)
         for hit in response.source_nodes:
             source = hit.node.metadata.get("file_name", "来源未知")
