@@ -1,0 +1,4 @@
+SQLAlchemy 会话历史存储
+SQLAlchemy 把会话和消息写入 SQLite。在练习用的数据库中，conversations 表保存会话标题和所属用户，messages 表保存每条消息的角色与正文。消息通过 conversation_id 关联到所属会话。
+读取聊天历史时，先按 conversation_id 筛选，再按消息 ID 从小到大排列。这样就能按对话顺序还原消息。写入完成后提交事务，应用重启后仍可以从同一个 SQLite 数据库文件读取历史。
+SQLite 保存的是聊天记录，供用户在刷新页面后继续查看。查询聊天历史前，服务端先确认当前用户有权访问该会话。
