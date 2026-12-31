@@ -457,7 +457,11 @@ def search_notes(question: str) -> str:
 Test-Path Env:LLM_API_KEY
 ```
 
-返回 `True` 时，默认的 `load_dotenv()` 会优先使用终端里已有的值。确认要使用 `.env` 里的密钥时，可以清除当前终端的变量，再重跑。
+`Test-Path Env:LLM_API_KEY` 没有缓存。它每次都检查当前 PowerShell 进程里是否存在这个变量。返回 `True` 只说明变量存在，密钥是否有效还要看服务端的响应。
+
+终端里的环境变量和磁盘上的 `.env` 各有独立的值。比如终端里早先设置了一个旧密钥，随后在 `.env` 里换成新密钥，当前终端里的值仍是旧的。通过 `uv run` 启动的 Python 会继承终端环境。`load_dotenv()` 默认保留已有变量，所以这次请求可能仍用旧密钥。
+
+确认要使用 `.env` 里的密钥时，可以清除当前终端的变量，再重跑。以下命令只影响当前终端。
 
 ```powershell
 Remove-Item Env:LLM_API_KEY
