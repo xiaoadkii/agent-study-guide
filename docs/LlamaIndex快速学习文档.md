@@ -426,6 +426,7 @@ def search_notes(question: str) -> str:
 | 现象 | 先检查哪里 |
 | --- | --- |
 | `KeyError: 'EMBEDDING_MODEL'` | `.env` 路径和嵌入模型配置，注意脚本所在目录 |
+| 加上 `--rerank` 后聊天接口返回 401 | 核对 `LLM_*` 配置及终端变量，见[重排认证排查](#rerank-401) |
 | 安装了 LlamaIndex，但导入不了 `openai_like` | 确认报错的是 `llms` 还是 `embeddings` 的适配包，按对应示例启动 |
 | `FunctionAgent` 报模型不支持函数调用 | 检查模型声明、供应商能力和实际返回的 `tool_calls` |
 | 向量维度与索引不一致 | 检查文档和查询使用的嵌入模型，换模型后重建索引 |
@@ -436,6 +437,34 @@ def search_notes(question: str) -> str:
 1. **比较两个工具 Agent。** 用同一个 `.env` 模型和同一个乘法函数，分别观察 `FunctionAgent` 的执行事件和 LangChain `create_agent()` 的 `ToolMessage`。
 2. **先评估检索。** 给两篇笔记各写两种问法，记录每题的预期文件和实际命中。第 2 节的关键词向量对同义词没有理解能力。换上真实嵌入模型后再对照命中情况。
 3. **串起来。** 把检索器注册成工具，分别问一个项目问题和一道乘法题。确认哪个工具实际执行、返回了什么，再看最终回答。
+
+<a id="rerank-401"></a>
+
+### 加上 --rerank 后，为什么聊天接口报 401？
+
+检索练习分两次请求模型服务。先看报错日志里的请求路径，就知道要查哪套配置。 [查看检索练习脚本](../rag_retrieval_lab.py)
+
+| 请求路径 | 练习中负责什么 | 会读取的配置 |
+| --- | --- | --- |
+| `/embeddings` | 给文档片段和问题生成向量 | `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`、`EMBEDDING_MODEL` |
+| `/chat/completions` | 开启 `--rerank` 后，`LLMRerank` 用聊天模型给候选片段重新评分 | `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` |
+
+如果终端已经打印「向量排序前 3」，随后在 `reranker.postprocess_nodes(...)` 报 `401 Unauthorized`，就先核对 **聊天接口的密钥和地址**。即使两个接口走同一个供应商，也可能配置了两把不同的密钥。嵌入请求通过了，聊天接口的认证仍需单独验证。
+
+在报错的同一个 PowerShell 终端里检查有没有设置同名环境变量。下面只会显示 `True` 或 `False`。
+
+```powershell
+Test-Path Env:LLM_API_KEY
+```
+
+返回 `True` 时，默认的 `load_dotenv()` 会优先使用终端里已有的值。确认要使用 `.env` 里的密钥时，可以清除当前终端的变量，再重跑。
+
+```powershell
+Remove-Item Env:LLM_API_KEY
+uv run python .\rag_retrieval_lab.py --by-heading --rerank
+```
+
+这次复查时，用当前 `.env` 单独调用聊天接口成功。再用两段虚构文本走 `OpenAILike → LLMRerank` 也成功返回了重排结果。原来那次 401 的具体触发原因没有确认。排查时可以先发一句测试文本验证聊天接口，再测实际重排，避免一开始重复跑整份语料。
 
 ### 用几道小题区分「检索没找到」和「模型答偏了」
 
@@ -521,7 +550,7 @@ after = reranker.postprocess_nodes(candidates, query_str=question)
 
 ### 用这份脚手架跑对照
 
-将以下脚本保存为根目录的 `rag_retrieval_lab.py`。它使用项目已有的 `.env`，复用同一供应商的地址和密钥，分别读取 `EMBEDDING_MODEL` 和 `LLM_MODEL`。向量索引保留在本次进程里，练习会重新嵌入小型语料，并可能调用聊天模型评分。只使用可以发给供应商的实验文本。
+将以下脚本保存为根目录的 `rag_retrieval_lab.py`。它使用项目已有的 `.env`，为嵌入和聊天分别读取地址、密钥、模型 ID，使用 `EMBEDDING_MODEL` 和 `LLM_MODEL`。向量索引保留在本次进程里，练习会重新嵌入小型语料，并可能调用聊天模型评分。只使用可以发给供应商的实验文本。
 
 ```python
 import argparse
@@ -588,17 +617,22 @@ def main():
     nodes = splitter.get_nodes_from_documents([*pages, *sections])
     print(f"读取 {len(pages)} 个 PDF 页面、{len(markdown)} 个 MD 文件，得到 {len(nodes)} 个片段")
 
-    model_config = {
-        "api_base": os.environ["LLM_BASE_URL"],
-        "api_key": os.environ["LLM_API_KEY"],
-    }
-    embed_model = OpenAILikeEmbedding(model_name=os.environ["EMBEDDING_MODEL"], **model_config)
+    embed_model = OpenAILikeEmbedding(
+        model_name=os.environ["EMBEDDING_MODEL"],
+        api_base=os.environ["EMBEDDING_BASE_URL"],
+        api_key=os.environ["EMBEDDING_API_KEY"],
+    )
     index = VectorStoreIndex(nodes, embed_model=embed_model)
     retriever = index.as_retriever(similarity_top_k=6)
 
     reranker = None
     if args.rerank:
-        llm = OpenAILike(model=os.environ["LLM_MODEL"], is_chat_model=True, **model_config)
+        llm = OpenAILike(
+            model=os.environ["LLM_MODEL"],
+            api_base=os.environ["LLM_BASE_URL"],
+            api_key=os.environ["LLM_API_KEY"],
+            is_chat_model=True,
+        )
         reranker = LLMRerank(llm=llm, choice_batch_size=6, top_n=3)
 
     for question in QUESTIONS:

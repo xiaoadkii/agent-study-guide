@@ -18,7 +18,6 @@ QUESTIONS = [
     "ERR-204 怎么处理？",
 ]
 
-
 def show_hits(label, hits):
     print(f"  {label}")
     for rank, hit in enumerate(hits, start=1):
@@ -66,12 +65,18 @@ def main():
         "api_base": os.environ["LLM_BASE_URL"],
         "api_key": os.environ["LLM_API_KEY"],
     }
-    embed_model = OpenAILikeEmbedding(model_name=os.environ["EMBEDDING_MODEL"], **model_config)
+
+    embed_model_config = {
+            "api_base": os.environ["EMBEDDING_BASE_URL"],
+            "api_key": os.environ["EMBEDDING_API_KEY"],
+        }
+    embed_model = OpenAILikeEmbedding(model_name=os.environ["EMBEDDING_MODEL"], **embed_model_config)
     index = VectorStoreIndex(nodes, embed_model=embed_model)
     retriever = index.as_retriever(similarity_top_k=6)
 
     reranker = None
     if args.rerank:
+        print("====需要进行重排====")
         llm = OpenAILike(model=os.environ["LLM_MODEL"], is_chat_model=True, **model_config)
         reranker = LLMRerank(llm=llm, choice_batch_size=6, top_n=3)
 
